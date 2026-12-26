@@ -1,0 +1,104 @@
+"""Kannada song finder: sing, hum a line, upload a clip or type words; get likely songs and where to find their lyrics."""
+import os
+import subprocess
+import tempfile
+from pathlib import Path
+
+import httpx
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from pydantic import BaseModel
+
+from match import load_catalogue, rank, romanise, search_links
+
+HERE = Path(__file__).parent
+SARVAM_KEY = os.getenv("SARVAM_API_KEY", "")
+AUDD_TOKEN = os.getenv("AUDD_API_TOKEN", "")
+YOUTUBE_KEY = os.getenv("YOUTUBE_API_KEY", "")
+MAX_UPLOAD = 25 * 1024 * 1024
+
+SONGS = load_catalogue(os.getenv("CATALOGUE_PATH", str(HERE / "data" / "sample_catalogue.jsonl")))
+app = FastAPI(title="Kannada song finder")
+
+
+@app.get("/")
+def index():
+    return FileResponse(HERE / "static" / "index.html")
+
+
+@app.get("/api/status")
+def status():
+    return {"catalogue_songs": len(SONGS), "transcribe": bool(SARVAM_KEY),
+            "fingerprint": bool(AUDD_TOKEN), "youtube": bool(YOUTUBE_KEY)}
+
+
+class Words(BaseModel):
+    text: str
+
+
+@app.post("/api/search")
+async def search_words(body: Words):
+    return await results(body.text.strip()[:500], fingerprint=None)
+
+
+@app.post("/api/identify")
+async def identify(audio: UploadFile = File(...), text: str = Form("")):
+    raw = await audio.read(MAX_UPLOAD + 1)
+    if len(raw) > MAX_UPLOAD:
+        raise HTTPException(413, "Clip is too big; 25 MB at most.")
+    with tempfile.TemporaryDirectory() as tmp:
+        src, wav = Path(tmp) / "in", Path(tmp) / "clip.wav"
+        src.write_bytes(raw)
+        # Sarvam's REST limit is 30 s, so keep the first 29 s as 16 kHz mono.
+        done = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-t", "29",
+                               "-ac", "1", "-ar", "16000", str(wav)], capture_output=True)
+        if done.returncode:
+            raise HTTPException(400, "Couldn't read that audio file.")
+        clip = wav.read_bytes()
+    async with httpx.AsyncClient(timeout=60) as client:
+        fingerprint = await audd(client, clip)
+        transcript = text.strip() or await transcribe(client, clip)
+    return await results(transcript, fingerprint)
+
+
+async def transcribe(client: httpx.AsyncClient, clip: bytes) -> str:
+    if not SARVAM_KEY:
+        return ""
+    r = await client.post("https://api.sarvam.ai/speech-to-text",
+                          headers={"api-subscription-key": SARVAM_KEY},
+                          files={"file": ("clip.wav", clip, "audio/wav")},
+                          data={"model": "saaras:v4", "mode": "transcribe", "language_code": "kn-IN"})
+    if r.status_code != 200:
+        raise HTTPException(502, f"Transcription failed ({r.status_code}).")
+    return r.json().get("transcript", "")
+
+
+async def audd(client: httpx.AsyncClient, clip: bytes):
+    """Fingerprint match: works when the clip is the released recording playing, not for one's own singing."""
+    if not AUDD_TOKEN:
+        return None
+    r = await client.post("https://api.audd.io/", data={"api_token": AUDD_TOKEN},
+                          files={"file": ("clip.wav", clip, "audio/wav")})
+    res = r.json().get("result") if r.status_code == 200 else None
+    return {k: res.get(k) for k in ("artist", "title", "album", "release_date", "song_link")} if res else None
+
+
+async def youtube(text: str) -> list[dict]:
+    if not (YOUTUBE_KEY and text):
+        return []
+    async with httpx.AsyncClient(timeout=20) as client:
+        r = await client.get("https://www.googleapis.com/youtube/v3/search",
+                             params={"part": "snippet", "type": "video", "maxResults": 6,
+                                     "q": romanise(text) + " kannada song", "key": YOUTUBE_KEY})
+    if r.status_code != 200:
+        return []
+    return [{"title": i["snippet"]["title"], "channel": i["snippet"]["channelTitle"],
+             "url": "https://www.youtube.com/watch?v=" + i["id"]["videoId"]}
+            for i in r.json().get("items", [])]
+
+
+async def results(transcript: str, fingerprint):
+    return {"transcript": transcript, "romanised": romanise(transcript),
+            "fingerprint": fingerprint, "catalogue": rank(transcript, SONGS),
+            "youtube": await youtube(transcript),
+            "links": search_links(transcript) if transcript else []}

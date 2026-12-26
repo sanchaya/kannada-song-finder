@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="kn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ಹಾಡು ಹುಡುಕಿ · Kannada song finder</title>
+<style>
+  :root { --ink:#1d1d1f; --muted:#6e6e73; --line:#e5e5ea; --accent:#b3261e; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:"Noto Sans Kannada","Noto Sans",system-ui,sans-serif; color:var(--ink); background:#fff; }
+  main { max-width:720px; margin:0 auto; padding:24px 16px 64px; }
+  h1 { font-size:1.6rem; margin:0 0 4px; }
+  .sub { color:var(--muted); margin:0 0 20px; }
+  .ways { display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:12px; }
+  .card { border:1px solid var(--line); border-radius:14px; padding:14px; }
+  .card h2 { font-size:1rem; margin:0 0 4px; }
+  .card p { font-size:.85rem; color:var(--muted); margin:0 0 10px; }
+  button, .file { font:inherit; border:0; border-radius:999px; padding:10px 18px; background:var(--ink); color:#fff; cursor:pointer; }
+  button.rec { background:var(--accent); }
+  button:disabled { opacity:.4; cursor:default; }
+  textarea { width:100%; font:inherit; border:1px solid var(--line); border-radius:10px; padding:10px; min-height:64px; }
+  #state { margin:18px 0 0; color:var(--muted); min-height:1.4em; }
+  section.res { margin-top:22px; }
+  section.res h3 { font-size:.9rem; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:18px 0 8px; }
+  ul { list-style:none; padding:0; margin:0; }
+  li { border-bottom:1px solid var(--line); padding:10px 0; }
+  li small { color:var(--muted); }
+  a { color:var(--accent); }
+  .heard { font-size:1.15rem; }
+</style>
+</head>
+<body>
+<main>
+  <h1>ಹಾಡು ಹುಡುಕಿ</h1>
+  <p class="sub">Sing or hum a line, play the song near the mic, or type the words you remember. Get likely songs and where to find the lyrics.</p>
+
+  <div class="ways">
+    <div class="card">
+      <h2>ಹಾಡಿ · Sing</h2>
+      <p>Records up to 30 seconds and sends it to the server.</p>
+      <button id="rec" class="rec">● Record</button>
+    </div>
+    <div class="card">
+      <h2>ಮಾತಾಗಿ · Live words</h2>
+      <p>Chrome turns your singing into Kannada words as you go. Audio goes to Google.</p>
+      <button id="live">🎤 Start</button>
+    </div>
+    <div class="card">
+      <h2>ಕಡತ · Upload</h2>
+      <p>An audio or video clip. Only the first 30 seconds are used.</p>
+      <label class="file">Choose file<input id="file" type="file" accept="audio/*,video/*" hidden></label>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:12px">
+    <h2>ಬರೆಯಿರಿ · Type the words</h2>
+    <p>Kannada or English letters, for example ಅನಿಸುತಿದೆ ಯಾಕೋ or anisuthide yaako.</p>
+    <textarea id="words"></textarea>
+    <button id="go" style="margin-top:8px">Search</button>
+  </div>
+
+  <p id="state"></p>
+  <section class="res" id="out"></section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const link = (u, t) => /^https:\/\//.test(u || "") ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>` : esc(t);
+const say = t => $("state").textContent = t;
+let caps = {};
+fetch("/api/status").then(r => r.json()).then(s => {
+  caps = s;
+  say(`${s.catalogue_songs} songs in the catalogue.` + (s.transcribe ? "" : " Recording and upload can only fingerprint here, since transcription isn't set up; use Live words or type."));
+});
+
+async function show(promise) {
+  say("Looking…"); $("out").innerHTML = "";
+  let r;
+  try { r = await promise; } catch (e) { return say("Couldn't reach the server."); }
+  if (!r.ok) return say((await r.json().catch(() => ({}))).detail || "Something went wrong.");
+  const d = await r.json();
+  let h = "";
+  if (d.transcript) h += `<h3>Heard</h3><p class="heard">${esc(d.transcript)}</p><small>${esc(d.romanised)}</small>`;
+  if (d.fingerprint) h += `<h3>Recording match</h3><ul><li>${link(d.fingerprint.song_link, d.fingerprint.title)} <small>${esc(d.fingerprint.artist)} · ${esc(d.fingerprint.album)} ${esc(d.fingerprint.release_date)}</small></li></ul>`;
+  if (d.catalogue.length) h += "<h3>Likely songs</h3><ul>" + d.catalogue.map(s =>
+    `<li>${s.url ? link(s.url, s.title) : esc(s.title)} <small>${esc([s.film || s.movie, s.year].filter(Boolean).join(", "))} · match ${s.score}%</small><br><small>${link(s.youtube, "Renditions on YouTube")}</small></li>`).join("") + "</ul>";
+  if (d.youtube.length) h += "<h3>On YouTube</h3><ul>" + d.youtube.map(v => `<li>${link(v.url, v.title)} <small>${esc(v.channel)}</small></li>`).join("") + "</ul>";
+  if (d.links.length) h += "<h3>Search the web for these words</h3><ul>" + d.links.map(l => `<li>${link(l.url, l.label)}</li>`).join("") + "</ul>";
+  $("out").innerHTML = h;
+  say(h ? "" : "No words were heard and nothing matched. Try a longer, clearer line, or type it.");
+}
+const searchText = t => show(fetch("/api/search", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({text:t})}));
+const sendAudio = (blob, name) => { const f = new FormData(); f.append("audio", blob, name); show(fetch("/api/identify", {method:"POST", body:f})); };
+
+$("go").onclick = () => $("words").value.trim() && searchText($("words").value.trim());
+$("file").onchange = e => e.target.files[0] && sendAudio(e.target.files[0], e.target.files[0].name);
+
+let rec, timer;
+$("rec").onclick = async () => {
+  if (rec && rec.state === "recording") return rec.stop();
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({audio:true}); } catch { return say("Microphone access was refused."); }
+  const chunks = [];
+  rec = new MediaRecorder(stream);
+  rec.ondataavailable = e => chunks.push(e.data);
+  rec.onstop = () => { clearTimeout(timer); stream.getTracks().forEach(t => t.stop()); $("rec").textContent = "● Record"; sendAudio(new Blob(chunks, {type: rec.mimeType}), "singing.webm"); };
+  rec.start(); $("rec").textContent = "■ Stop"; say("Recording… sing a line or two.");
+  timer = setTimeout(() => rec.state === "recording" && rec.stop(), 30000);
+};
+
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let sr;
+if (!SR) { $("live").disabled = true; $("live").title = "Needs Chrome"; }
+$("live").onclick = () => {
+  if (sr) return sr.stop();
+  sr = new SR(); sr.lang = "kn-IN"; sr.continuous = true; sr.interimResults = true;
+  let finalText = "";
+  sr.onresult = e => {
+    let interim = "";
+    for (let i = e.resultIndex; i < e.results.length; i++)
+      e.results[i].isFinal ? finalText += e.results[i][0].transcript + " " : interim += e.results[i][0].transcript;
+    $("words").value = (finalText + interim).trim();
+  };
+  sr.onerror = e => say("Live words stopped: " + e.error);
+  sr.onend = () => { sr = null; $("live").textContent = "🎤 Start"; finalText.trim() && searchText(finalText.trim()); };
+  sr.start(); $("live").textContent = "■ Stop"; say("Listening… sing the words clearly.");
+};
+</script>
+</body>
+</html>
