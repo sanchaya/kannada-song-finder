@@ -1,4 +1,6 @@
 """Kannada song finder: sing, hum a line, upload a clip or type words; get likely songs and where to find their lyrics."""
+import asyncio
+import importlib.util
 import os
 import subprocess
 import tempfile
@@ -15,7 +17,10 @@ HERE = Path(__file__).parent
 SARVAM_KEY = os.getenv("SARVAM_API_KEY", "")
 AUDD_TOKEN = os.getenv("AUDD_API_TOKEN", "")
 YOUTUBE_KEY = os.getenv("YOUTUBE_API_KEY", "")
+LOCAL_MODEL = os.getenv("LOCAL_ASR_MODEL", "vasista22/whisper-kannada-small")  # set empty to turn off
+LOCAL_OK = bool(LOCAL_MODEL) and importlib.util.find_spec("transformers") is not None
 MAX_UPLOAD = 25 * 1024 * 1024
+_asr = None
 
 SONGS = load_catalogue(os.getenv("CATALOGUE_PATH", str(HERE / "data" / "sample_catalogue.jsonl")))
 app = FastAPI(title="Kannada song finder")
@@ -28,7 +33,7 @@ def index():
 
 @app.get("/api/status")
 def status():
-    return {"catalogue_songs": len(SONGS), "transcribe": bool(SARVAM_KEY),
+    return {"catalogue_songs": len(SONGS), "transcribe": "sarvam" if SARVAM_KEY else ("local" if LOCAL_OK else ""),
             "fingerprint": bool(AUDD_TOKEN), "youtube": bool(YOUTUBE_KEY)}
 
 
@@ -61,9 +66,21 @@ async def identify(audio: UploadFile = File(...), text: str = Form("")):
     return await results(transcript, fingerprint)
 
 
+def local_transcribe(clip: bytes) -> str:
+    """Free, offline: a Kannada fine-tune of Whisper, downloaded once (~1 GB) on first use."""
+    global _asr
+    if _asr is None:
+        from transformers import pipeline
+        _asr = pipeline("automatic-speech-recognition", model=LOCAL_MODEL, device="cpu")
+    try:
+        return _asr(clip, generate_kwargs={"language": "kn", "task": "transcribe"})["text"].strip()
+    except ValueError:  # some fine-tunes ship an older generation config without language ids
+        return _asr(clip)["text"].strip()
+
+
 async def transcribe(client: httpx.AsyncClient, clip: bytes) -> str:
     if not SARVAM_KEY:
-        return ""
+        return await asyncio.to_thread(local_transcribe, clip) if LOCAL_OK else ""
     r = await client.post("https://api.sarvam.ai/speech-to-text",
                           headers={"api-subscription-key": SARVAM_KEY},
                           files={"file": ("clip.wav", clip, "audio/wav")},

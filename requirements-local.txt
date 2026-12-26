@@ -1,0 +1,3 @@
+# Free offline transcription (Kannada Whisper). Not needed if you use a Sarvam key.
+transformers==4.57.*
+torch
