@@ -46,24 +46,43 @@ async def search_words(body: Words):
     return await results(body.text.strip()[:500], fingerprint=None)
 
 
-@app.post("/api/identify")
-async def identify(audio: UploadFile = File(...), text: str = Form("")):
+CHUNK = 29  # Sarvam's REST limit is 30 s; Whisper also works on 30 s windows
+
+
+async def read_chunks(audio: UploadFile, seconds: int) -> list[bytes]:
+    """First `seconds` of the upload as 16 kHz mono wav pieces of CHUNK seconds."""
     raw = await audio.read(MAX_UPLOAD + 1)
     if len(raw) > MAX_UPLOAD:
         raise HTTPException(413, "Clip is too big; 25 MB at most.")
     with tempfile.TemporaryDirectory() as tmp:
-        src, wav = Path(tmp) / "in", Path(tmp) / "clip.wav"
+        src = Path(tmp) / "in"
         src.write_bytes(raw)
-        # Sarvam's REST limit is 30 s, so keep the first 29 s as 16 kHz mono.
-        done = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-t", "29",
-                               "-ac", "1", "-ar", "16000", str(wav)], capture_output=True)
-        if done.returncode:
-            raise HTTPException(400, "Couldn't read that audio file.")
-        clip = wav.read_bytes()
+        done = subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(src), "-t", str(seconds),
+                               "-ac", "1", "-ar", "16000", "-f", "segment", "-segment_time", str(CHUNK),
+                               str(Path(tmp) / "c%03d.wav")], capture_output=True)
+        chunks = [c.read_bytes() for c in sorted(Path(tmp).glob("c*.wav"))]
+    if done.returncode or not chunks:
+        raise HTTPException(400, "Couldn't read that audio file.")
+    return chunks
+
+
+@app.post("/api/identify")
+async def identify(audio: UploadFile = File(...), text: str = Form("")):
+    clip = (await read_chunks(audio, CHUNK))[0]
     async with httpx.AsyncClient(timeout=60) as client:
         fingerprint = await audd(client, clip)
         transcript = text.strip() or await transcribe(client, clip)
     return await results(transcript, fingerprint)
+
+
+@app.post("/api/transcribe")
+async def transcribe_whole(audio: UploadFile = File(...)):
+    """Write out a whole clip (up to 10 minutes) in 29-second pieces, each with its start time."""
+    if not (SARVAM_KEY or LOCAL_OK):
+        raise HTTPException(400, "Transcription isn't set up; install requirements-local.txt or add a Sarvam key.")
+    chunks = await read_chunks(audio, 600)
+    async with httpx.AsyncClient(timeout=60) as client:
+        return {"lines": [{"start": i * CHUNK, "text": await transcribe(client, c)} for i, c in enumerate(chunks)]}
 
 
 def local_transcribe(clip: bytes) -> str:

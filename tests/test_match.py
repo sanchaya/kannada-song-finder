@@ -68,3 +68,18 @@ def test_identify_uses_transcript(tmp_path, monkeypatch):
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=f=330:d=3", str(clip)], check=True)
     d = TestClient(app).post("/api/identify", files={"audio": ("sung.webm", clip.read_bytes(), "audio/webm")}).json()
     assert d["catalogue"][0]["title"] == "Anisuthide Yaako Indu"
+
+
+def test_whole_clip_transcript_has_start_times(tmp_path, monkeypatch):
+    import subprocess
+
+    import app as appmod
+
+    async def fake_transcribe(client, clip):
+        return "ಸಾಲು"
+    monkeypatch.setattr(appmod, "transcribe", fake_transcribe)
+    monkeypatch.setattr(appmod, "LOCAL_OK", True)
+    clip = tmp_path / "long.wav"
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=f=330:d=70", str(clip)], check=True)
+    d = TestClient(app).post("/api/transcribe", files={"audio": ("long.wav", clip.read_bytes(), "audio/wav")}).json()
+    assert [line["start"] for line in d["lines"]] == [0, 29, 58]

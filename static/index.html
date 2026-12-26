@@ -26,7 +26,11 @@
   li { border-bottom:1px solid var(--line); padding:10px 0; }
   li small { color:var(--muted); }
   a { color:var(--accent); }
-  .heard { font-size:1.15rem; }
+  .heard { font-size:1.15rem; min-height:56px; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
+  .row button { padding:6px 14px; font-size:.9rem; }
+  .t { color:var(--muted); font-variant-numeric:tabular-nums; margin-right:8px; }
+  li button { padding:4px 12px; font-size:.8rem; margin-left:8px; background:#fff; color:var(--ink); border:1px solid var(--line); }
 </style>
 </head>
 <body>
@@ -47,8 +51,9 @@
     </div>
     <div class="card">
       <h2>ಕಡತ · Upload</h2>
-      <p>An audio or video clip. Only the first 30 seconds are used.</p>
+      <p>An audio or video clip. The first 30 seconds are matched.</p>
       <label class="file">Choose file<input id="file" type="file" accept="audio/*,video/*" hidden></label>
+      <p style="margin:10px 0 0"><label><input id="whole" type="checkbox"> Write out the whole clip with times (up to 10 minutes)</label></p>
     </div>
   </div>
 
@@ -80,7 +85,8 @@ async function show(promise) {
   if (!r.ok) return say((await r.json().catch(() => ({}))).detail || "Something went wrong.");
   const d = await r.json();
   let h = "";
-  if (d.transcript) h += `<h3>Heard</h3><p class="heard">${esc(d.transcript)}</p><small>${esc(d.romanised)}</small>`;
+  if (d.transcript) h += `<h3>Heard · ಕೇಳಿಸಿದ್ದು</h3><textarea id="heard" class="heard">${esc(d.transcript)}</textarea>
+    <small>${esc(d.romanised)}</small><div class="row"><button data-copy="heard">Copy</button><button data-search="heard">Search these words</button></div>`;
   if (d.fingerprint) h += `<h3>Recording match</h3><ul><li>${link(d.fingerprint.song_link, d.fingerprint.title)} <small>${esc(d.fingerprint.artist)} · ${esc(d.fingerprint.album)} ${esc(d.fingerprint.release_date)}</small></li></ul>`;
   if (d.catalogue.length) h += "<h3>Likely songs</h3><ul>" + d.catalogue.map(s =>
     `<li>${s.url ? link(s.url, s.title) : esc(s.title)} <small>${esc([s.film || s.movie, s.year].filter(Boolean).join(", "))} · match ${s.score}%</small><br><small>${link(s.youtube, "Renditions on YouTube")}</small></li>`).join("") + "</ul>";
@@ -89,11 +95,31 @@ async function show(promise) {
   $("out").innerHTML = h;
   say(h ? "" : "No words were heard and nothing matched. Try a longer, clearer line, or type it.");
 }
+const mmss = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+async function showTranscript(file) {
+  say("Writing out the clip… this takes a while for long clips."); $("out").innerHTML = "";
+  const f = new FormData(); f.append("audio", file, file.name);
+  let r;
+  try { r = await fetch("/api/transcribe", {method:"POST", body:f}); } catch { return say("Couldn't reach the server."); }
+  if (!r.ok) return say((await r.json().catch(() => ({}))).detail || "Something went wrong.");
+  const {lines} = await r.json();
+  const text = lines.map(l => `[${mmss(l.start)}] ${l.text}`).join("\n");
+  $("out").innerHTML = `<h3>Transcript · ಪಠ್ಯ</h3><textarea id="whole-text" class="heard" rows="8">${esc(text)}</textarea>
+    <div class="row"><button data-copy="whole-text">Copy all</button></div><ul>` +
+    lines.filter(l => l.text).map(l => `<li><span class="t">${mmss(l.start)}</span>${esc(l.text)}<button data-q="${esc(l.text)}">Search</button></li>`).join("") + "</ul>";
+  say("");
+}
+document.addEventListener("click", e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.copy) navigator.clipboard.writeText($(b.dataset.copy).value).then(() => { b.textContent = "Copied"; });
+  if (b.dataset.search) { const t = $(b.dataset.search).value.trim(); $("words").value = t; t && searchText(t); }
+  if (b.dataset.q) { $("words").value = b.dataset.q; searchText(b.dataset.q); }
+});
 const searchText = t => show(fetch("/api/search", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({text:t})}));
 const sendAudio = (blob, name) => { const f = new FormData(); f.append("audio", blob, name); show(fetch("/api/identify", {method:"POST", body:f})); };
 
 $("go").onclick = () => $("words").value.trim() && searchText($("words").value.trim());
-$("file").onchange = e => e.target.files[0] && sendAudio(e.target.files[0], e.target.files[0].name);
+$("file").onchange = e => { const f = e.target.files[0]; if (f) $("whole").checked ? showTranscript(f) : sendAudio(f, f.name); e.target.value = ""; };
 
 let rec, timer;
 $("rec").onclick = async () => {

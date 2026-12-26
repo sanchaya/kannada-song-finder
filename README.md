@@ -17,6 +17,10 @@ The app returns likely songs from your catalogue, YouTube renditions, and web se
    fingerprinted. This does not work for your own singing.
 4. **YouTube (optional)** results inline, and ready-made Google and YouTube search links always.
 
+5. **The words themselves.** What was heard shows in an editable box with Copy and "Search these
+   words", so you can fix a word and look the song up yourself. Tick "Write out the whole clip" on
+   an upload to get a transcript of up to 10 minutes, one line per 29 seconds with its start time.
+
 No lyrics text is stored or scraped; the app only links to where lyrics live.
 
 ## Run it on a Mac, free
