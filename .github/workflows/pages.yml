@@ -31,8 +31,9 @@ jobs:
         if: steps.model.outputs.cache-hit != 'true'
         continue-on-error: true  # without it the page falls back to a general Whisper model
         run: |
-          pip install torch --index-url https://download.pytorch.org/whl/cpu
-          pip install "optimum[exporters]==1.24.0" "transformers==4.48.3" onnx onnxruntime
+          # versions that work together; newer torch and onnx break transformers 4.48
+          pip install torch==2.5.1 torchvision==0.20.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install "optimum[exporters]==1.24.0" "transformers==4.48.3" "onnx==1.17.0" "onnxruntime==1.20.1" "numpy<2"
           python tools/export_model.py "$MODEL_ID" _site/models/whisper-kannada-small
       - uses: actions/upload-pages-artifact@v3
         with:
