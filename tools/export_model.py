@@ -16,7 +16,8 @@ with tempfile.TemporaryDirectory() as tmp:
     main_export(model_id, output=raw, task="automatic-speech-recognition-with-past")
     (ready / "onnx").mkdir(parents=True)
     for name in ("encoder_model", "decoder_model_merged"):  # the two files transformers.js asks for
-        quantize_dynamic(raw / f"{name}.onnx", ready / "onnx" / f"{name}_quantized.onnx", weight_type=QuantType.QUInt8)
+        quantize_dynamic(raw / f"{name}.onnx", ready / "onnx" / f"{name}_quantized.onnx", weight_type=QuantType.QUInt8,
+                         extra_options={"EnableSubgraph": True})  # the merged decoder keeps its weights inside If branches
     for f in list(raw.glob("*.json")) + list(raw.glob("*.txt")):  # config, tokenizer and preprocessor files
         shutil.copy(f, ready)
     assert (ready / "tokenizer.json").exists() and (ready / "preprocessor_config.json").exists(), "export missed tokenizer files"

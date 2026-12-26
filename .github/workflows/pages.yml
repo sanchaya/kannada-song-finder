@@ -22,7 +22,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: _site/models/whisper-kannada-small
-          key: onnx-q8-${{ env.MODEL_ID }}-v1
+          key: onnx-q8-${{ env.MODEL_ID }}-v2
       - if: steps.model.outputs.cache-hit != 'true'
         uses: actions/setup-python@v5
         with:
