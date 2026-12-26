@@ -22,9 +22,9 @@ No lyrics text is stored or scraped; the app only links to where lyrics live.
 ## Run it on a Mac, free
 
 ```
-brew install ffmpeg                      # once
+brew install ffmpeg python@3.12          # once
 cd kannada-song-finder
-python3 -m venv .venv && source .venv/bin/activate
+rm -rf .venv && python3.12 -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt -r requirements-local.txt
 uvicorn app:app --port 8000
 ```
