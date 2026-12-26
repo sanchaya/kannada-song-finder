@@ -81,3 +81,7 @@ python -m pytest -q tests
 Coolify: Dockerfile build pack, port 8000 (the image leaves out the local model; set `SARVAM_API_KEY`
 or add `requirements-local.txt` to the Dockerfile), set the variables above, and mount your catalogue file
 and point `CATALOGUE_PATH` at it.
+
+## Licence
+
+The code is under the GNU Affero General Public License v3.0 ([LICENSE](LICENSE)). The Kannada Whisper model that the Pages build serves is `vasista22/whisper-kannada-small`, under Apache-2.0.
