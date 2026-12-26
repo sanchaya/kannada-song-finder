@@ -1,5 +1,7 @@
 # ಹಾಡು ಹುಡುಕಿ · Kannada song finder
 
+A [Sanchaya](https://sanchaya.org) tool, by [Sanchi Foundation](https://sanchifoundation.org). Try it in the browser: https://sanchaya.github.io/kannada-song-finder/
+
 Sing or hum a line, play a song near the mic, upload a clip, or type the words you remember.
 The app returns likely songs from your catalogue, YouTube renditions, and web searches for the lyrics.
 
@@ -41,6 +43,19 @@ with or without the model. To use your song list:
 
 For better accuracy at the cost of a ~3 GB download and slower runs:
 `LOCAL_ASR_MODEL=vasista22/whisper-kannada-medium uvicorn app:app --port 8000`.
+
+## The browser version on GitHub Pages
+
+`.github/workflows/pages.yml` publishes `static/` to GitHub Pages on every push to `main`.
+With no server behind it, the page works on its own:
+
+- Speech to text runs on your device with [transformers.js](https://huggingface.co/docs/transformers.js).
+  The workflow converts `vasista22/whisper-kannada-small` (Apache-2.0) to ONNX and serves it next to the page, about 250 MB that the browser downloads once.
+  If that conversion fails, the page uses the general `onnx-community/whisper-small`, which is much weaker on Kannada.
+- Live words (Chrome), typed words, and the YouTube and Google search links work as on the server.
+- Matching against the song list, the recording fingerprint (AudD) and the YouTube API results need the server version, because they need the catalogue or API keys.
+
+`.github/workflows/test.yml` runs the tests on every push.
 
 ## Settings (environment variables)
 

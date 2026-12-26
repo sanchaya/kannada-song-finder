@@ -9,6 +9,7 @@ from pathlib import Path
 import httpx
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from match import load_catalogue, rank, romanise, search_links
@@ -24,6 +25,7 @@ _asr = None
 
 SONGS = load_catalogue(os.getenv("CATALOGUE_PATH", str(HERE / "data" / "sample_catalogue.jsonl")))
 app = FastAPI(title="Kannada song finder")
+app.mount("/img", StaticFiles(directory=HERE / "static" / "img"), name="img")
 
 
 @app.get("/")

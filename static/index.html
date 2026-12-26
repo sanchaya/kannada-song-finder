@@ -3,11 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>ಹಾಡು ಹುಡುಕಿ · Kannada song finder</title>
+<title>ಹಾಡು ಹುಡುಕಿ · Kannada song finder · ಸಂಚಯ</title>
+<meta name="description" content="Find a Kannada song from a line you sing, hum or remember, and where its lyrics are. A Sanchaya tool.">
+<link rel="icon" href="img/favicon.png">
 <style>
-  :root { --ink:#1d1d1f; --muted:#6e6e73; --line:#e5e5ea; --accent:#b3261e; }
+  :root { color-scheme:light; --ink:#1a1a1a; --muted:#6b6b6b; --line:#e8e8e8; --soft:#f6f5f1; --accent:#b3261e; }
   * { box-sizing:border-box; }
-  body { margin:0; font-family:"Noto Sans Kannada","Noto Sans",system-ui,sans-serif; color:var(--ink); background:#fff; }
+  body { margin:0; font:16px/1.55 system-ui,-apple-system,"Segoe UI","Noto Sans Kannada","Kohinoor Kannada","Nirmala UI",sans-serif; color:var(--ink); background:#fff; }
   main { max-width:720px; margin:0 auto; padding:24px 16px 64px; }
   h1 { font-size:1.6rem; margin:0 0 4px; }
   .sub { color:var(--muted); margin:0 0 20px; }
@@ -25,7 +27,12 @@
   ul { list-style:none; padding:0; margin:0; }
   li { border-bottom:1px solid var(--line); padding:10px 0; }
   li small { color:var(--muted); }
-  a { color:var(--accent); }
+  a { color:inherit; }
+  .top { max-width:720px; margin:0 auto; padding:10px 16px; display:flex; align-items:center; gap:12px; border-bottom:1px solid var(--line); }
+  .top img { height:40px; width:auto; display:block; }
+  .top .pn { font-weight:600; text-decoration:none; }
+  footer { border-top:1px solid var(--line); padding:24px 16px 40px; color:var(--muted); font-size:.85rem; text-align:center; }
+  footer p { max-width:640px; margin:6px auto; }
   .heard { font-size:1.15rem; min-height:56px; }
   .row { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; }
   .row button { padding:6px 14px; font-size:.9rem; }
@@ -34,6 +41,10 @@
 </style>
 </head>
 <body>
+<header class="top">
+  <a href="https://sanchaya.org" target="_blank" rel="noopener"><img src="img/logo.png" alt="ಸಂಚಯ" height="40"></a>
+  <a class="pn" href="./">ಹಾಡು ಹುಡುಕಿ · Kannada song finder</a>
+</header>
 <main>
   <h1>ಹಾಡು ಹುಡುಕಿ</h1>
   <p class="sub">Sing or hum a line, play the song near the mic, or type the words you remember. Get likely songs and where to find the lyrics.</p>
@@ -41,7 +52,7 @@
   <div class="ways">
     <div class="card">
       <h2>ಹಾಡಿ · Sing</h2>
-      <p>Records up to 30 seconds and sends it to the server.</p>
+      <p>Records up to 30 seconds and turns it into words.</p>
       <button id="rec" class="rec">● Record</button>
     </div>
     <div class="card">
@@ -67,23 +78,68 @@
   <p id="state"></p>
   <section class="res" id="out"></section>
 </main>
-<script>
+<footer>
+  <p>ಹಾಡುತ್ತಿರುವ ಕನ್ನಡ ಹಾಡನ್ನು ಗುರುತಿಸಿ, ಅದರ ಸಾಹಿತ್ಯ ಎಲ್ಲಿ ಸಿಗುತ್ತದೆ ಎಂದು ಹುಡುಕುವ ಉಪಕರಣ. A tool to find a Kannada song from a line you sing, and where its lyrics are.</p>
+  <p>ಪರಿಕಲ್ಪನೆ ಮತ್ತು ಅಭಿವೃದ್ಧಿ: ಓಂಶಿವಪ್ರಕಾಶ್ ಎಚ್ ಎಲ್ · <a href="https://github.com/sanchaya/kannada-song-finder" target="_blank" rel="noopener">Source code</a></p>
+  <p><a href="https://sanchaya.org" target="_blank" rel="noopener">ಕನ್ನಡ ಸಂಚಯ</a> · <a href="https://sanchifoundation.org" target="_blank" rel="noopener">Sanchi Foundation</a> · <a href="https://sanchaya.org/support-us/" target="_blank" rel="noopener">ಬೆಂಬಲಿಸಿ · Support</a></p>
+</footer>
+<script type="module">
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const link = (u, t) => /^https:\/\//.test(u || "") ? `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(t)}</a>` : esc(t);
 const say = t => $("state").textContent = t;
 let caps = {};
-fetch("/api/status").then(r => r.json()).then(s => {
+fetch("api/status").then(r => r.json()).then(s => {
   caps = s;
   say(`${s.catalogue_songs} songs in the catalogue.` + (s.transcribe ? "" : " Recording and upload can only fingerprint here, since transcription isn't set up; use Live words or type."));
+}).catch(() => {
+  caps = {browser: true};  // no server, as on GitHub Pages: do everything on this device
+  say("This version runs in your browser. Speech to text happens on your device, and matching against the song list needs the server version.");
 });
+
+// Browser mode: Kannada Whisper through transformers.js, model files served next to this page.
+let asr;
+async function loadAsr() {
+  if (asr) return asr;
+  say("Loading the Kannada speech model. The first time this downloads about 250 MB.");
+  const {pipeline, env} = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3");
+  env.allowLocalModels = true;
+  env.localModelPath = new URL("models/", location.href).href;
+  env.backends.onnx.wasm.proxy = true;  // run the model off the main thread so the page stays responsive
+  const opts = {dtype: "q8", progress_callback: p => p.status === "progress" && say(`Loading the speech model… ${Math.round(p.progress)}%`)};
+  try { asr = await pipeline("automatic-speech-recognition", "whisper-kannada-small", {...opts, local_files_only: true}); }
+  catch { asr = await pipeline("automatic-speech-recognition", "onnx-community/whisper-small", opts); caps.fallback = true; }  // general Whisper, weaker on Kannada
+  return asr;
+}
+async function browserTranscribe(blob, seconds) {
+  const ctx = new AudioContext({sampleRate: 16000});
+  let pcm;
+  try { pcm = (await ctx.decodeAudioData(await blob.arrayBuffer())).getChannelData(0); }  // first channel is enough for singing
+  catch { throw new Error("This browser couldn't read that audio."); } finally { ctx.close(); }
+  const model = await loadAsr(), step = 29 * 16000, end = Math.min(pcm.length, seconds * 16000), lines = [];
+  for (let i = 0; i * step < end; i++) {
+    say(`Writing out ${mmss(i * 29)}…`);
+    const piece = pcm.subarray(i * step, Math.min(end, (i + 1) * step));
+    let out;
+    try { out = await model(piece, {language: "kannada", task: "transcribe"}); } catch { out = await model(piece); }
+    lines.push({start: i * 29, text: out.text.trim()});
+  }
+  return lines;
+}
+const q = encodeURIComponent;
+const browserResults = text => ({transcript: text, romanised: "", fingerprint: null, catalogue: [], youtube: [], links: text ? [
+  {label: "YouTube", url: `https://www.youtube.com/results?search_query=${q(text + " kannada song")}`},
+  {label: "Google: lyrics", url: `https://www.google.com/search?q=${q(text + " lyrics")}`},
+  {label: "Google: kannadafilmlyrics.com", url: `https://www.google.com/search?q=${q("site:kannadafilmlyrics.com " + text)}`}] : []});
 
 async function show(promise) {
   say("Looking…"); $("out").innerHTML = "";
   let r;
   try { r = await promise; } catch (e) { return say("Couldn't reach the server."); }
   if (!r.ok) return say((await r.json().catch(() => ({}))).detail || "Something went wrong.");
-  const d = await r.json();
+  render(await r.json());
+}
+function render(d) {
   let h = "";
   if (d.transcript) h += `<h3>Heard · ಕೇಳಿಸಿದ್ದು</h3><textarea id="heard" class="heard">${esc(d.transcript)}</textarea>
     <small>${esc(d.romanised)}</small><div class="row"><button data-copy="heard">Copy</button><button data-search="heard">Search these words</button></div>`;
@@ -93,16 +149,19 @@ async function show(promise) {
   if (d.youtube.length) h += "<h3>On YouTube</h3><ul>" + d.youtube.map(v => `<li>${link(v.url, v.title)} <small>${esc(v.channel)}</small></li>`).join("") + "</ul>";
   if (d.links.length) h += "<h3>Search the web for these words</h3><ul>" + d.links.map(l => `<li>${link(l.url, l.label)}</li>`).join("") + "</ul>";
   $("out").innerHTML = h;
-  say(h ? "" : "No words were heard and nothing matched. Try a longer, clearer line, or type it.");
+  say(h ? (caps.fallback ? "The Kannada model wasn't available, so a general model was used and the words may be rough." : "") : "No words were heard and nothing matched. Try a longer, clearer line, or type it.");
 }
 const mmss = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 async function showTranscript(file) {
   say("Writing out the clip… this takes a while for long clips."); $("out").innerHTML = "";
+  if (caps.browser) return browserTranscribe(file, 600).then(showLines, e => say(e.message));
   const f = new FormData(); f.append("audio", file, file.name);
   let r;
-  try { r = await fetch("/api/transcribe", {method:"POST", body:f}); } catch { return say("Couldn't reach the server."); }
+  try { r = await fetch("api/transcribe", {method:"POST", body:f}); } catch { return say("Couldn't reach the server."); }
   if (!r.ok) return say((await r.json().catch(() => ({}))).detail || "Something went wrong.");
-  const {lines} = await r.json();
+  showLines((await r.json()).lines);
+}
+function showLines(lines) {
   const text = lines.map(l => `[${mmss(l.start)}] ${l.text}`).join("\n");
   $("out").innerHTML = `<h3>Transcript · ಪಠ್ಯ</h3><textarea id="whole-text" class="heard" rows="8">${esc(text)}</textarea>
     <div class="row"><button data-copy="whole-text">Copy all</button></div><ul>` +
@@ -115,8 +174,11 @@ document.addEventListener("click", e => {
   if (b.dataset.search) { const t = $(b.dataset.search).value.trim(); $("words").value = t; t && searchText(t); }
   if (b.dataset.q) { $("words").value = b.dataset.q; searchText(b.dataset.q); }
 });
-const searchText = t => show(fetch("/api/search", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({text:t})}));
-const sendAudio = (blob, name) => { const f = new FormData(); f.append("audio", blob, name); show(fetch("/api/identify", {method:"POST", body:f})); };
+const searchText = t => caps.browser ? render(browserResults(t)) : show(fetch("api/search", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({text:t})}));
+const sendAudio = (blob, name) => {
+  if (caps.browser) { $("out").innerHTML = ""; return browserTranscribe(blob, 30).then(l => render(browserResults(l.map(x => x.text).join(" ").trim())), e => say(e.message)); }
+  const f = new FormData(); f.append("audio", blob, name); show(fetch("api/identify", {method:"POST", body:f}));
+};
 
 $("go").onclick = () => $("words").value.trim() && searchText($("words").value.trim());
 $("file").onchange = e => { const f = e.target.files[0]; if (f) $("whole").checked ? showTranscript(f) : sendAudio(f, f.name); e.target.value = ""; };
